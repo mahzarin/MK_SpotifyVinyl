@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vinyl</title>
+<style>
+:root{--bg:#161513;--ink:#e6e1d7;--mute:#8a847a;--line:#2b2926}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif;overflow:hidden;cursor:none}
+#stage{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4vw;transition:opacity 2s}
+#stage.idle{opacity:.4}
+#decks{display:flex;gap:10vw}
+.deck{position:relative;width:30vw;height:30vw}
+.rec{position:absolute;inset:0;border-radius:50%;transition:opacity 2s;
+background:conic-gradient(from 0deg,transparent 0 20deg,rgba(255,255,255,.08) 32deg,transparent 48deg 180deg,rgba(255,255,255,.05) 212deg,transparent 228deg),repeating-radial-gradient(circle,#1d1c1a 0 2px,#141311 2px 5px);box-shadow:0 0 0 .25vw var(--line)}
+.deck.cold .rec{opacity:.5}
+.label{position:absolute;inset:33%;border-radius:50%;background:#333 center/cover}
+.label::before{content:"";position:absolute;left:46%;top:6%;width:8%;height:8%;border-radius:50%;background:rgba(255,255,255,.6)}
+.label::after{content:"";position:absolute;inset:46%;border-radius:50%;background:var(--bg)}
+.arm{position:absolute;right:-1vw;top:-2vw;width:.3vw;height:17vw;background:var(--mute);transform-origin:50% 0;transform:rotate(-8deg);will-change:transform}
+.arm::before{content:"";position:absolute;top:-.8vw;left:-.85vw;width:2vw;height:2vw;border-radius:50%;background:var(--mute)}
+#meta{text-align:center;transition:opacity .8s}
+#title{font-size:2.6vw;letter-spacing:.01em}
+#artist{font-size:1.8vw;color:var(--mute);margin-top:.5vw;font-style:italic}
+#bar{width:40vw;height:2px;background:var(--line);margin:2vw auto 0}
+#fill{height:100%;width:0;background:var(--ink)}
+#connect{display:none;position:absolute;font:inherit;font-size:2vw;color:var(--ink);background:none;border:1px solid var(--mute);padding:1vw 3vw;cursor:pointer}
+#connect:focus{outline:2px solid var(--ink);outline-offset:4px}
+</style>
+</head>
+<body>
+<div id="stage" class="idle">
+  <div id="decks">
+    <div class="deck" id="d0"><div class="rec"><div class="label"></div></div><div class="arm"></div></div>
+    <div class="deck cold" id="d1"><div class="rec"><div class="label"></div></div><div class="arm"></div></div>
+  </div>
+  <div id="meta"><div id="title"></div><div id="artist"></div><div id="bar"><div id="fill"></div></div></div>
+</div>
+<button id="connect" autofocus>Connect Spotify</button>
+<script>
+/* Paste your Spotify Client ID below. Leave empty to run the demo. */
+const CLIENT_ID = "";
+
+const $ = s => document.querySelector(s);
+const SPEED = 40;
+const decks = [0, 1].map(i => {
+  const el = $("#d" + i);
+  return { el, rec: el.querySelector(".rec"), label: el.querySelector(".label"), arm: el.querySelector(".arm"), a: 0, v: 0, t: 0, r: -8, rv: 0, y: 0, yv: 0, ty: 0, k: 9, c: 6 };
+});
+let active = 0, curId = null, prog = { ms: 0, dur: 1, at: 0, play: false }, last = performance.now();
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  for (const d of decks) {
+    d.v += (d.t - d.v) * Math.min(1, dt * (d.t ? 0.8 : 0.5));
+    d.a = (d.a + d.v * dt) % 360;
+    d.yv += (d.k * (d.ty - d.y) - d.c * d.yv) * dt;
+    d.y += d.yv * dt;
+    d.rec.style.transform = "translateY(" + d.y + "vh) rotate(" + d.a + "deg)";
+    const on = d.el.classList.contains("on");
+    const p = on && prog.play ? Math.min(1, (prog.ms + now - prog.at) / prog.dur) : 0;
+    const tgt = on ? 26 + 5 * p : -8;
+    d.rv += (8 * (tgt - d.r) - 5.7 * d.rv) * dt;
+    d.r += d.rv * dt;
+    d.arm.style.transform = "rotate(" + d.r + "deg)";
+  }
+  if (prog.play) $("#fill").style.width = Math.min(100, (prog.ms + now - prog.at) / prog.dur * 100) + "%";
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function place(d, img, first) {
+  const off = (d === decks[0] ? 1 : -1) * 115;
+  const enter = () => {
+    d.label.style.backgroundImage = img;
+    d.el.classList.remove("cold");
+    d.k = 9; d.c = 6; d.ty = 0;
+  };
+  if (first) { d.y = d.ty = off; d.yv = 0; setTimeout(enter, 150); }
+  else { d.k = 24; d.c = 9.8; d.ty = off; setTimeout(enter, 700); }
+}
+
+function show(tr) {
+  const playing = !!tr && tr.play;
+  prog = { ms: tr ? tr.ms : 0, dur: tr ? tr.dur : 1, at: performance.now(), play: playing };
+  $("#stage").classList.toggle("idle", !playing);
+  let changed = false;
+  if (tr && tr.id !== curId) {
+    changed = true;
+    const first = curId === null;
+    if (!first) {
+      const old = decks[active];
+      old.t = 0; old.el.classList.remove("on"); old.el.classList.add("cold");
+      active = 1 - active;
+    }
+    curId = tr.id;
+    const d = decks[active];
+    place(d, tr.img, first);
+    $("#meta").style.opacity = 0;
+    setTimeout(() => {
+      $("#title").textContent = tr.title;
+      $("#artist").textContent = tr.artist;
+      $("#meta").style.opacity = 1;
+    }, 800);
+    setTimeout(() => { d.el.classList.remove("cold"); d.el.classList.add("on"); d.t = SPEED; }, first ? 1700 : 2500);
+  }
+  if (!playing) {
+    decks.forEach(d => { d.t = 0; d.el.classList.remove("on"); });
+  } else if (!changed) {
+    const d = decks[active]; d.el.classList.add("on"); d.t = SPEED;
+  }
+}
+
+function demo() {
+  const list = [
+    { id: "a", title: "Slow Tide", artist: "The Harbour Lights", img: "linear-gradient(135deg,#c9663f,#f0b47c)" },
+    { id: "b", title: "Paper Lanterns", artist: "Mira Okafor", img: "linear-gradient(135deg,#4f7c97,#a9cfe0)" },
+    { id: "c", title: "Late Bloom", artist: "Field Notes", img: "linear-gradient(135deg,#6b8f5e,#d6dca0)" },
+    { id: "d", title: "Quiet Hours", artist: "Juno & Pine", img: "linear-gradient(135deg,#7a5c8f,#d8b4c9)" }
+  ];
+  let i = 0;
+  const go = () => { show({ ...list[i % list.length], ms: 0, dur: 14000, play: true }); i++; };
+  go(); setInterval(go, 14000);
+}
+
+const RED = location.origin + location.pathname;
+const SCOPE = "user-read-currently-playing user-read-playback-state";
+const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+
+async function login() {
+  const v = rnd(64); localStorage.v = v;
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
+  const c = btoa(String.fromCharCode(...new Uint8Array(h))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  location.href = "https://accounts.spotify.com/authorize?client_id=" + CLIENT_ID + "&response_type=code&redirect_uri=" + encodeURIComponent(RED) + "&scope=" + encodeURIComponent(SCOPE) + "&code_challenge_method=S256&code_challenge=" + c;
+}
+async function tok(body) {
+  const r = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: CLIENT_ID, ...body })
+  });
+  if (!r.ok) throw new Error("token");
+  const j = await r.json();
+  localStorage.at = j.access_token;
+  localStorage.exp = Date.now() + j.expires_in * 1000 - 60000;
+  if (j.refresh_token) localStorage.rt = j.refresh_token;
+}
+async function token() {
+  if (Date.now() > +localStorage.exp) await tok({ grant_type: "refresh_token", refresh_token: localStorage.rt });
+  return localStorage.at;
+}
+async function poll() {
+  try {
+    const r = await fetch("https://api.spotify.com/v1/me/player/currently-playing", { headers: { Authorization: "Bearer " + await token() } });
+    if (r.status === 204) return show(null);
+    const j = await r.json(), t = j.item;
+    if (!t) return show(null);
+    show({ id: t.id, title: t.name, artist: t.artists.map(a => a.name).join(", "), img: "url(" + t.album.images[0].url + ")", ms: j.progress_ms, dur: t.duration_ms, play: j.is_playing });
+  } catch (e) { if (!localStorage.rt) showConnect(); }
+}
+function showConnect() { const b = $("#connect"); b.style.display = "block"; b.style.cursor = "pointer"; b.focus(); }
+$("#connect").onclick = login;
+try { navigator.wakeLock && navigator.wakeLock.request("screen"); } catch (e) {}
+
+(async () => {
+  const q = new URLSearchParams(location.search);
+  if (!CLIENT_ID || q.has("demo")) return demo();
+  if (q.get("code")) {
+    try { await tok({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: RED, code_verifier: localStorage.v }); } catch (e) {}
+    history.replaceState({}, "", RED);
+  }
+  if (localStorage.rt) { poll(); setInterval(poll, 4000); } else showConnect();
+})();
+</script>
+</body>
+</html>
